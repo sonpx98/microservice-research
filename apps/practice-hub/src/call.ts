@@ -1,7 +1,9 @@
-// WebRTC 1-1 call store. Signaling rides the shared WebSocket (see socket.ts + server relay).
+// WebRTC 1-1 voice call store. Signaling rides the shared WebSocket (see socket.ts + server relay).
 // Flow: caller sends call-request → callee accepts → caller makes the offer → callee answers →
-// both trickle ICE. STUN only (localhost/same-LAN); add a TURN server for calls across NATs.
+// both trickle ICE. ICE servers come from GET /api/ice: STUN, plus TURN when the server has one,
+// so calls across NATs relay instead of failing. Voice only: ~30 MB/hour through TURN, video ~1 GB.
 import { create } from "zustand";
+import { fetchIceServers } from "./api";
 import { onMessage, sendSocket } from "./socket";
 
 type CallStatus = "idle" | "calling" | "incoming" | "connecting" | "in-call";
@@ -13,20 +15,16 @@ interface CallState {
   localStream: MediaStream | null;
   remoteStream: MediaStream | null;
   micOn: boolean;
-  camOn: boolean;
   error: string | null;
   startCall: (peerId: string, peerName: string) => void;
   acceptCall: () => void;
   rejectCall: () => void;
   endCall: (notify?: boolean) => void;
   toggleMic: () => void;
-  toggleCam: () => void;
   clearError: () => void;
 }
 
-const ICE_CONFIG: RTCConfiguration = {
-  iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
-};
+const FALLBACK_ICE: RTCIceServer[] = [{ urls: "stun:stun.l.google.com:19302" }];
 
 let pc: RTCPeerConnection | null = null;
 let pendingIce: RTCIceCandidateInit[] = []; // ICE that arrived before remoteDescription was set
@@ -38,7 +36,6 @@ export const useCall = create<CallState>((set, get) => ({
   localStream: null,
   remoteStream: null,
   micOn: true,
-  camOn: true,
   error: null,
 
   startCall: (peerId, peerName) => {
@@ -75,32 +72,19 @@ export const useCall = create<CallState>((set, get) => ({
     set({ micOn: on });
   },
 
-  toggleCam: () => {
-    const s = get().localStream;
-    if (!s) return;
-    const on = !get().camOn;
-    s.getVideoTracks().forEach((t) => (t.enabled = on));
-    set({ camOn: on });
-  },
-
   clearError: () => set({ error: null }),
 }));
 
 async function setupMedia(): Promise<MediaStream> {
-  let stream: MediaStream;
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
-  } catch {
-    // one webcam can't feed two tabs — fall back to audio-only so local testing still works
-    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    useCall.setState({ camOn: false });
-  }
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   useCall.setState({ localStream: stream });
   return stream;
 }
 
-function createPeer(peerId: string): RTCPeerConnection {
-  const peer = new RTCPeerConnection(ICE_CONFIG);
+// fetched per call: TURN credentials are short-lived. No answer → STUN only (same-LAN still works).
+async function createPeer(peerId: string): Promise<RTCPeerConnection> {
+  const iceServers = await fetchIceServers().then((r) => r.iceServers, () => FALLBACK_ICE);
+  const peer = new RTCPeerConnection({ iceServers });
   peer.onicecandidate = (e) => {
     if (e.candidate) sendSocket({ type: "rtc-ice", to: peerId, candidate: e.candidate });
   };
@@ -137,7 +121,6 @@ function cleanup() {
     localStream: null,
     remoteStream: null,
     micOn: true,
-    camOn: true,
     // error left untouched so a "declined"/failure message survives the reset
   });
 }
@@ -162,8 +145,7 @@ onMessage(async (m) => {
       // I'm the caller; callee accepted → acquire media and make the offer
       if (st().callStatus !== "calling" || from !== st().peerId) return;
       try {
-        const stream = await setupMedia();
-        const peer = createPeer(from!);
+        const [stream, peer] = await Promise.all([setupMedia(), createPeer(from!)]);
         stream.getTracks().forEach((t) => peer.addTrack(t, stream));
         useCall.setState({ callStatus: "connecting" });
         const offer = await peer.createOffer();
@@ -175,8 +157,7 @@ onMessage(async (m) => {
     case "rtc-offer":
       // I'm the callee; got the offer → acquire media and answer
       try {
-        const stream = await setupMedia();
-        const peer = createPeer(from!);
+        const [stream, peer] = await Promise.all([setupMedia(), createPeer(from!)]);
         stream.getTracks().forEach((t) => peer.addTrack(t, stream));
         await peer.setRemoteDescription(new RTCSessionDescription(m.sdp));
         await flushIce();

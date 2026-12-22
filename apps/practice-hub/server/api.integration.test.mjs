@@ -107,6 +107,26 @@ describe("image upload + serve", () => {
     expect(Buffer.from(await get.arrayBuffer()).length).toBe(PNG.length);
   });
 
+  it("ice: STUN only by default, adds short-lived TURN creds when a secret is set", async () => {
+    expect((await get("/api/ice")).status).toBe(401);
+    const auth = { authorization: `Bearer ${await registered("iceuser")}` };
+    const plain = (await (await get("/api/ice", auth)).json()).iceServers;
+    expect(plain).toEqual([{ urls: "stun:stun.l.google.com:19302" }]);
+
+    process.env.HUB_TURN_URL = "turn:turn.example:3478";
+    process.env.HUB_TURN_SECRET = "s3cret";
+    try {
+      const turn = (await (await get("/api/ice", auth)).json()).iceServers[1];
+      const { createHmac } = await import("node:crypto");
+      expect(turn.urls).toEqual(["turn:turn.example:3478"]);
+      expect(Number(turn.username.split(":")[0])).toBeGreaterThan(Date.now() / 1000);
+      expect(turn.credential).toBe(createHmac("sha1", "s3cret").update(turn.username).digest("base64"));
+    } finally {
+      delete process.env.HUB_TURN_URL;
+      delete process.env.HUB_TURN_SECRET;
+    }
+  });
+
   it("blocks path traversal on the serve route", async () => {
     const r = await fetch(`${base}/uploads/..%2f..%2fdb.mjs`);
     expect([400, 404]).toContain(r.status);

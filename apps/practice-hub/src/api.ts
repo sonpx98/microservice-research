@@ -33,6 +33,7 @@ export const register = (username: string, password: string) =>
 export const login = (username: string, password: string) =>
   post<{ token: string; user: { id: string; username: string } }>("/login", { username, password });
 
+export const fetchIceServers = () => authGet<{ iceServers: RTCIceServer[] }>("/ice");
 export const fetchChannels = () => authGet<{ channels: Channel[] }>("/channels");
 export const fetchMessages = (channelId: string, before?: number) =>
   authGet<{ messages: ChatMessage[] }>(`/channels/${channelId}/messages?limit=30${before ? `&before=${before}` : ""}`);

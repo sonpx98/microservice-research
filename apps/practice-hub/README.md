@@ -13,7 +13,7 @@ of scattered demos.
 | Realtime chat, presence, typing | WebSocket (`server/index.mjs`, `src/store.ts`) |
 | Optimistic send + server reconciliation | `src/store.ts` `upsertMessage` (merges into the RQ cache) |
 | Auto-reconnect (exponential backoff) | `src/socket.ts` |
-| WebRTC 1-1 voice/video | `src/call.ts`, `src/components/CallPanel.tsx`, signaling relay in `server/index.mjs` |
+| WebRTC 1-1 voice call (TURN-ready) | `src/call.ts`, `src/components/CallPanel.tsx`, signaling relay in `server/index.mjs` |
 | Server state: cache, pagination, invalidation | React Query (`src/queries.ts`) — channels + infinite message history |
 | Routing (URL = source of truth) | react-router (`src/router.tsx`), `/login`, `/c/:channelId` |
 | Auth: password hashing + JWT | `server/auth.mjs` (scrypt + HS256), `src/auth.ts`, `src/api.ts` |
@@ -60,12 +60,27 @@ realtime data share one source of truth, and optimistic sends reconcile by `clie
 ## Testing a call
 
 1. `pnpm dev`, open the app in **two browsers** with two accounts.
-2. Sidebar → 📞 next to the other user → they Accept → grant camera/mic.
-3. In-call: mute mic, toggle camera, hang up.
+2. Sidebar → 📞 next to the other user → they Accept → grant the microphone.
+3. In-call: mute, hang up.
 
-> One physical webcam feeds one tab, so the second participant auto-falls back to audio-only.
-> STUN alone covers localhost / same-LAN; calls across different NATs need a TURN server (e.g.
-> `coturn`). WebRTC in production requires HTTPS (secure context).
+Voice only, on purpose: through a TURN relay voice costs ~30 MB/hour, video ~1 GB.
+
+### Calls across networks (TURN)
+
+STUN alone connects same-LAN devices and most home networks, but fails behind symmetric NAT / CGNAT
+(4G, office wifi). The server hands ICE servers to the client per call (`GET /api/ice`); add a TURN
+server through env and calls relay instead of failing:
+
+```bash
+# self-hosted coturn with `use-auth-secret` → short-lived per-user credentials (preferred)
+HUB_TURN_URL=turn:turn.example.com:3478 HUB_TURN_SECRET=… pnpm dev:server
+# or a hosted free tier's static credentials
+HUB_TURN_URL=turn:… HUB_TURN_USERNAME=… HUB_TURN_CREDENTIAL=… pnpm dev:server
+```
+
+`HUB_TURN_URL` takes several URLs, comma-separated. Two devices on different networks also need to
+reach the app over HTTPS (the microphone needs a secure context): tunnel the Vite port, e.g.
+`cloudflared tunnel --url http://localhost:5173`. Vite already proxies `/api` and `/ws`.
 
 ## Security notes (this is a learning app)
 

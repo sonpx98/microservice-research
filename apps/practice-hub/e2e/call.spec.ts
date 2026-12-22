@@ -1,24 +1,29 @@
 import { expect, test, type Page } from "@playwright/test";
 import { registerUser, uniq } from "./helpers";
 
-// macOS Chromium's synthetic AUDIO device hangs getUserMedia (a platform bug); the synthetic VIDEO
-// device works. This test proves the WebRTC handshake (offer/answer/ICE/ontrack) via a real video
-// track flowing peer-to-peer, so we drop audio in the test environment only — the app itself is
-// unchanged and still requests audio+video in real browsers.
-async function dropAudio(page: Page) {
+// macOS Chromium's synthetic audio device hangs getUserMedia (a platform bug), so each page gets
+// a fake microphone: an oscillator piped into a MediaStream. The WebRTC handshake
+// (offer/answer/ICE/ontrack) is real; only the capture device is stubbed.
+async function fakeMic(page: Page) {
   await page.addInitScript(() => {
-    const orig = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
-    navigator.mediaDevices.getUserMedia = (c: MediaStreamConstraints = {}) => orig({ ...c, audio: false });
+    navigator.mediaDevices.getUserMedia = async () => {
+      const ctx = new AudioContext();
+      const osc = ctx.createOscillator();
+      const out = ctx.createMediaStreamDestination();
+      osc.connect(out);
+      osc.start();
+      return out.stream;
+    };
   });
 }
 
 test("A calls B, both connect with a live remote stream, then hang up", async ({ browser }) => {
-  const ctxA = await browser.newContext({ permissions: ["camera", "microphone"] });
-  const ctxB = await browser.newContext({ permissions: ["camera", "microphone"] });
+  const ctxA = await browser.newContext({ permissions: ["microphone"] });
+  const ctxB = await browser.newContext({ permissions: ["microphone"] });
   const a = await ctxA.newPage();
   const b = await ctxB.newPage();
-  await dropAudio(a);
-  await dropAudio(b);
+  await fakeMic(a);
+  await fakeMic(b);
   const nameA = uniq();
   const nameB = uniq();
 
@@ -33,19 +38,17 @@ test("A calls B, both connect with a live remote stream, then hang up", async ({
   await expect(b.getByText(/incoming call/i)).toBeVisible();
   await b.getByRole("button", { name: /accept/i }).click();
 
-  // both reach in-call: the remote <video> receives a MediaStream (handshake succeeded)
-  await expect(a.locator("video.video-remote")).toBeVisible({ timeout: 15_000 });
-  await expect(b.locator("video.video-remote")).toBeVisible({ timeout: 15_000 });
-  await expect
-    .poll(() => a.locator("video.video-remote").evaluate((v: HTMLVideoElement) => Boolean(v.srcObject)), { timeout: 15_000 })
-    .toBe(true);
-  await expect
-    .poll(() => b.locator("video.video-remote").evaluate((v: HTMLVideoElement) => Boolean(v.srcObject)), { timeout: 15_000 })
-    .toBe(true);
+  // both reach in-call: the remote <audio> receives a MediaStream (handshake succeeded)
+  for (const p of [a, b]) {
+    await expect(p.getByText("In call")).toBeVisible({ timeout: 15_000 });
+    await expect
+      .poll(() => p.locator("audio.call-audio").evaluate((el: HTMLAudioElement) => Boolean(el.srcObject)), { timeout: 15_000 })
+      .toBe(true);
+  }
 
   // A hangs up → the call UI closes on A's side
   await a.getByRole("button", { name: /hang up/i }).click();
-  await expect(a.locator("video.video-remote")).toHaveCount(0);
+  await expect(a.locator("audio.call-audio")).toHaveCount(0);
 
   await ctxA.close();
   await ctxB.close();

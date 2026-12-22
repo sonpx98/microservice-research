@@ -3,7 +3,7 @@
 import { createServer } from "node:http";
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { WebSocketServer } from "ws";
 import {
@@ -27,6 +27,26 @@ const UPLOAD_NAME_RE = /^[a-f0-9-]+\.(png|jpg|gif|webp)$/; // uuid + known ext o
 // soft-delete retention: how long a deleted message stays undo-able before purge hard-deletes it
 const PURGE_RETENTION_MS = Number(process.env.HUB_PURGE_RETENTION_MS) || 120_000; // 2 min
 const PURGE_INTERVAL_MS = Number(process.env.HUB_PURGE_INTERVAL_MS) || 30_000;
+
+// WebRTC ICE servers handed to the client per call. STUN alone fails across symmetric NAT / CGNAT
+// (4G, office wifi), so set HUB_TURN_URL (comma-separated) to relay through TURN:
+//  - HUB_TURN_SECRET: coturn `use-auth-secret` → short-lived per-user credentials (preferred)
+//  - else HUB_TURN_USERNAME / HUB_TURN_CREDENTIAL: static credentials from a hosted free tier
+const TURN_TTL_S = 6 * 3600;
+function iceServers(userId) {
+  const servers = [{ urls: "stun:stun.l.google.com:19302" }];
+  const { HUB_TURN_URL, HUB_TURN_SECRET, HUB_TURN_USERNAME, HUB_TURN_CREDENTIAL } = process.env;
+  if (!HUB_TURN_URL) return servers;
+  const urls = HUB_TURN_URL.split(",");
+  if (HUB_TURN_SECRET) {
+    const username = `${Math.floor(Date.now() / 1000) + TURN_TTL_S}:${userId}`;
+    const credential = createHmac("sha1", HUB_TURN_SECRET).update(username).digest("base64");
+    servers.push({ urls, username, credential });
+  } else {
+    servers.push({ urls, username: HUB_TURN_USERNAME, credential: HUB_TURN_CREDENTIAL });
+  }
+  return servers;
+}
 
 // ---------- helpers (stateless) ----------
 const readJson = (req) =>
@@ -115,6 +135,7 @@ async function handleApi(req, res, url) {
 
   if (req.method === "GET" && path === "/api/me") return sendJson(res, 200, { user });
   if (req.method === "GET" && path === "/api/channels") return sendJson(res, 200, { channels: listChannels() });
+  if (req.method === "GET" && path === "/api/ice") return sendJson(res, 200, { iceServers: iceServers(user.id) });
 
   if (req.method === "POST" && path === "/api/upload") {
     const ext = MIME_EXT[String(req.headers["content-type"] || "")]; // type validated at the boundary
