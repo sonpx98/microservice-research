@@ -6,7 +6,6 @@ Personal blog + backend, one pnpm workspace.
 apps/web   Next.js 16 portfolio: blog, knowledge graph + runtime visualizer, security playground  (port 5006)
 apps/api   NestJS: news crawler, english-learning (readings + conversations), Piper TTS   (port 3000)
 apps/mcp   stdio MCP server exposing the API as tools for Claude Desktop / Claude Code
-apps/practice-hub  Vite SPA + node/ws/sqlite realtime chat  (client 5173, server 8787)
 packages/theme     design tokens: one contract, themes blueprint (light/dark) and terminal
 ```
 
@@ -20,10 +19,9 @@ cp apps/web/.env.example apps/web/.env.local
 pnpm dev                # every app in parallel
 pnpm dev:web            # :5006
 pnpm dev:api            # :3000
-pnpm dev:hub            # practice-hub client :5173 + server :8787
 ```
 
-Node 24 (`.nvmrc`) — `apps/practice-hub` uses the built-in `node:sqlite`.
+Node 24 (`.nvmrc`).
 
 TTS (optional, needed for conversation audio): `pnpm --filter api setup:tts` installs Piper into `apps/api/tools/`.
 Needs `python3` and `lame` (`brew install lame`).

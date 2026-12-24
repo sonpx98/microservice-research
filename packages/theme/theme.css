@@ -106,7 +106,7 @@
   --chart-5: oklch(0.74 0.11 210);
 }
 
-/* ── terminal · always dark ────────────────────────────────────── security labs, chat hub ── */
+/* ── terminal · always dark ────────────────────────────────────── security labs ──────────── */
 [data-theme="terminal"],
 .dark [data-theme="terminal"] {
   --background: oklch(0.15 0.008 160);
