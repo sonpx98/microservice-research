@@ -13,7 +13,6 @@ interface HeaderProps {
 }
 
 // Portfolio pillars: writing, linked concepts (with the runtime visualizer), security labs.
-// english-learning stays routable but is not linked here.
 const NAV = [
   { path: '/blog', label: 'Blog' },
   { path: '/knowledge-graph', label: 'Knowledge Graph' },

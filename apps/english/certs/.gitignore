@@ -1,0 +1,4 @@
+# Behind a TLS-inspecting company network, put its root certificate here as gateway-ca.crt so image builds can
+# download packages. Never committed; not needed on other networks.
+*
+!.gitignore

@@ -1,0 +1,22 @@
+# English learning, on its own: docker compose -f apps/english/compose.yml up -d --build  ->  http://localhost:5007
+# Everything it stores lives in ENGLISH_DATA_DIR on this machine (default ~/personal/english-data).
+name: english
+
+services:
+  web:
+    build:
+      context: ../..
+      dockerfile: apps/english/Dockerfile
+    ports:
+      - '127.0.0.1:5007:5007'
+    volumes:
+      - ${ENGLISH_DATA_DIR:-${HOME}/personal/english-data}:/data
+    restart: unless-stopped
+
+  audio:
+    build:
+      context: .
+      dockerfile: audio/Dockerfile
+    volumes:
+      - ${ENGLISH_DATA_DIR:-${HOME}/personal/english-data}:/data
+    restart: unless-stopped

@@ -1,0 +1,136 @@
+@import "tailwindcss";
+@import "theme/theme.css";
+@import "theme/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: "Be Vietnam Pro", ui-sans-serif, system-ui, sans-serif;
+  --font-read: "Literata Variable", ui-serif, Georgia, serif;
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    scrollbar-gutter: stable;
+  }
+  body {
+    @apply min-h-dvh bg-background font-sans text-foreground antialiased;
+  }
+  button,
+  select,
+  summary,
+  input[type="range"] {
+    cursor: pointer;
+  }
+  :disabled {
+    cursor: not-allowed;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  input[type="range"] {
+    accent-color: var(--primary);
+  }
+}
+
+/*
+ * Karaoke word: a coloured copy sits on top of the word and is uncovered from left to right.
+ * --p (0..1) is written straight to the element on every animation frame, see components/karaoke.tsx.
+ */
+.sung {
+  position: relative;
+  display: inline-block;
+}
+.sung::after {
+  content: attr(data-t);
+  content: attr(data-t) / ""; /* silent for screen readers, which already read the word itself */
+  position: absolute;
+  inset: 0;
+  color: var(--speaker);
+  clip-path: inset(-15% calc(100% - var(--p, 0) * 100%) -15% 0);
+}
+[data-state="past"] .sung {
+  --p: 1;
+}
+
+/* Three lights that go out one by one before a line that follows a long pause. */
+.cue {
+  display: inline-flex;
+  gap: 0.4em;
+  opacity: 0;
+}
+.cue i {
+  width: 0.45em;
+  height: 0.45em;
+  border-radius: 999px;
+  background: var(--speaker);
+  opacity: 0.2;
+}
+[data-count] .cue {
+  opacity: 1;
+}
+[data-count="3"] .cue i,
+[data-count="2"] .cue i:nth-child(-n + 2),
+[data-count="1"] .cue i:first-child {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    scroll-behavior: auto !important;
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* Lines on the karaoke stage: one size, so nothing reflows; only the current one is at full scale. */
+.stage-line {
+  transform: scale(0.7);
+  opacity: 0.4;
+  transition:
+    transform 0.35s ease,
+    opacity 0.35s ease;
+}
+.stage-line[data-state="now"] {
+  transform: none;
+  opacity: 1;
+}
+.stage-line[data-count] {
+  opacity: 0.8;
+}
+.stage-fade {
+  mask-image: linear-gradient(transparent, black 14%, black 86%, transparent);
+}
+
+.script-line {
+  opacity: 0.6;
+  transition: opacity 0.2s ease;
+}
+.script-line:hover,
+.script-line[data-state="now"] {
+  opacity: 1;
+}
+.script-line[data-state="now"] {
+  background: var(--accent);
+}
+
+.castmate i {
+  transform: scale(1);
+  transition: transform 0.15s ease;
+}
+.castmate[data-speaking] i {
+  transform: scale(1.35);
+}
+[data-playing="true"] .castmate:not([data-speaking]) {
+  opacity: 0.5;
+}
+
+/* Microphone level, --level is written on every frame while recording. */
+.meter {
+  transform: scaleX(var(--level, 0));
+  transform-origin: left;
+}

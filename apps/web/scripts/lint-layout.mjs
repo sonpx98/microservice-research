@@ -19,6 +19,7 @@ const ELEMENT_RULES = [
   ['raw <button> (use ui/button)', /<button\b/g],
   ['raw <input> (use ui/input)', /<input\b/g],
   ['raw <textarea> (use ui/textarea)', /<textarea\b/g],
+  ['raw <select> (use ui/select)', /<select\b/g],
 ];
 
 const blankTemplates = (src) =>

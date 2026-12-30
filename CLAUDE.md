@@ -6,10 +6,11 @@ Personal blog + backend. pnpm workspace, Node 24 (`.nvmrc`). Solo project.
 
 | Path | What | Run |
 |---|---|---|
-| `apps/web` | Next.js 16 portfolio: blog, knowledge graph (with the runtime visualizer), security playground. Unlinked personal tool: english-learning | `pnpm dev:web` → :5006 |
+| `apps/web` | Next.js 16 portfolio: blog, knowledge graph (with the runtime visualizer), security playground | `pnpm dev:web` → :5006 |
+| `apps/english` | English learning: reading, listening, shadowing. Own Next.js app + Kokoro audio service, files on disk, no database | `pnpm english` (Docker) → :5007 |
 | `apps/api` | NestJS: news crawler, readings + conversations CRUD, Piper TTS | `pnpm dev:api` → :3000/api |
 | `apps/mcp` | stdio MCP server exposing the API as tools for Claude Desktop/Code | `pnpm --filter mcp build` |
-| `packages/theme` | Design tokens: one contract, theme presets (`blueprint` light/dark, `terminal`) as plain CSS variables | imported by web |
+| `packages/theme` | Design tokens: one contract, theme presets (`blueprint` light/dark, `terminal`) as plain CSS variables | imported by web and english |
 
 Infra: `docker-compose.yml` (mongo + api). `pnpm db` starts Mongo only.
 
@@ -35,6 +36,18 @@ Infra: `docker-compose.yml` (mongo + api). `pnpm db` starts Mongo only.
   New features either strengthen a pillar or stay unlinked. No feature-flag system; leave a link out instead.
 - Code, comments, commits in English. Chat in Vietnamese is fine.
 
+## English app (`apps/english`)
+
+- Independent of `apps/api` and Mongo. All data is files in `~/personal/english-data` (`ENGLISH_DATA_DIR`): `lessons/`,
+  `recordings/`, `scripts/`, `progress.json`. Never commit any of it; recordings are the user's own voice.
+- New content: write a lesson script (`apps/english/docs/lesson-format.md`), save it in `scripts/` of the data folder, run
+  `pnpm --filter english lessons <file>`. The `audio` container renders the scene by itself.
+- `audio/scenes.py` synthesizes places and effects in code; no sample files. A change to the mixer needs a `VERSION`
+  bump in `audio/render.py` to re-render existing scenes.
+- Themes: `booth` (light/dark) for pages, `stage` for the karaoke screen. The layout-kit rules below are for `apps/web`.
+- Dropdowns use `components/select` (own chevron, equal insets); eslint rejects a raw `<select>`.
+- Behind a TLS-inspecting network, put its root certificate in `apps/english/certs/gateway-ca.crt` (gitignored).
+
 ## Styling
 
 - **Colors come only from theme tokens.** Use token utilities (`bg-card`, `text-muted-foreground`,
@@ -47,7 +60,7 @@ Infra: `docker-compose.yml` (mongo + api). `pnpm db` starts Mongo only.
 - Token contract lives in `packages/theme/theme.css`. A new theme = a new `[data-theme="name"]` block that
   defines every contract token. A subtree opts in with `data-theme`; the playground layout uses `terminal`.
 - New color needs: reuse status (`success`/`warning`/`danger`/`info`), `highlight` or `chart-1..5` first.
-  Add a contract token only when none fits, and add it to every theme block plus the `@theme inline` map.
+  Add a contract token only when none fits, and add it to every theme block plus the map in `packages/theme/tailwind.css`.
 - Third-party widgets (reactflow, shiki, typography) are themed in `apps/web/src/app/globals.css`, never in components.
 - **Build pages from the kit, not from raw markup.** `pnpm --filter web lint` also runs `scripts/lint-layout.mjs`.
   - Page templates (`components/layout`): `PageShell` (standard), `FullBleedPage` (full-height canvas),
@@ -60,7 +73,7 @@ Infra: `docker-compose.yml` (mongo + api). `pnpm db` starts Mongo only.
     `DropdownMenu`, `Tabs`, `CodeBlock`, `Fab` / `FloatingCard` (floating chrome).
   - Scale: surfaces `rounded-lg`, controls `rounded-md`, pills `rounded-full`. Surfaces use a border; only
     overlays and floating chrome cast a shadow. Headings: page h1 (PageHeader), h2 (Section), h3 (Panel).
-  - Outside `components/ui` and `components/layout` the guard rejects raw `<button>` / `<input>` / `<textarea>`,
+  - Outside `components/ui` and `components/layout` the guard rejects raw `<button>` / `<input>` / `<textarea>` / `<select>`,
     `fixed inset-0`, `rounded-{xl,2xl,3xl}`, `shadow-{md,lg,xl,2xl}` and ad-hoc page widths. A genuine
     exception carries `layout-exempt: <reason>` on the same line.
   - Playground labs compose `playground/_kit` (LevelSelector, SuccessPanel, AttemptsHistory, ResultDialog,
@@ -71,6 +84,7 @@ Infra: `docker-compose.yml` (mongo + api). `pnpm db` starts Mongo only.
 pnpm --filter api typecheck && pnpm --filter api lint && pnpm --filter api build
 pnpm --filter web type-check && KEYSTATIC_GITHUB_CLIENT_ID=x KEYSTATIC_GITHUB_CLIENT_SECRET=x KEYSTATIC_SECRET=x pnpm --filter web build
 pnpm --filter mcp build
+pnpm --filter english typecheck && pnpm --filter english lint && pnpm --filter english build
 ```
 
 No test suite; build + typecheck + lint is the gate. Web build needs dummy `KEYSTATIC_*` locally.

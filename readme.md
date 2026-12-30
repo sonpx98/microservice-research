@@ -4,6 +4,7 @@ Personal blog + backend, one pnpm workspace.
 
 ```
 apps/web   Next.js 16 portfolio: blog, knowledge graph + runtime visualizer, security playground  (port 5006)
+apps/english  English learning: reading, listening, shadowing with recording  (port 5007, Docker)
 apps/api   NestJS: news crawler, english-learning (readings + conversations), Piper TTS   (port 3000)
 apps/mcp   stdio MCP server exposing the API as tools for Claude Desktop / Claude Code
 packages/theme     design tokens: one contract, themes blueprint (light/dark) and terminal
@@ -25,6 +26,17 @@ Node 24 (`.nvmrc`).
 
 TTS (optional, needed for conversation audio): `pnpm --filter api setup:tts` installs Piper into `apps/api/tools/`.
 Needs `python3` and `lame` (`brew install lame`).
+
+## English app
+
+```bash
+pnpm english            # builds and starts it in Docker -> http://localhost:5007
+```
+
+Two containers: the site, and an audio service that turns lesson scripts into multi-voice scenes with
+[Kokoro](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX-timestamped) (Apache-2.0, offline once built). Lessons,
+audio, scores and voice recordings are plain files in `~/personal/english-data`; set `ENGLISH_DATA_DIR` to move them.
+Writing new lessons: [apps/english/docs/lesson-format.md](apps/english/docs/lesson-format.md).
 
 ## API (prefix `/api`)
 
