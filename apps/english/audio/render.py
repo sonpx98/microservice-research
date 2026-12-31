@@ -13,11 +13,13 @@ import subprocess
 import sys
 import time
 import traceback
+import wave
 from pathlib import Path
 
 import numpy as np
 
 import scenes
+import takes
 from voice import SR, Voice
 
 DATA = Path(os.environ.get("DATA_DIR", "/data"))
@@ -64,9 +66,9 @@ def add(track, sound, at):
     track[:, i:i + sound.shape[-1]] += sound
 
 
-def mix(lesson, seed, voice, bed):
+def mix(lesson, seed, say, bed):
     rng = np.random.default_rng(seed)
-    cast, base = lesson["cast"], SPEED[lesson["level"]]
+    cast = lesson["cast"]
     seats = np.linspace(-0.45, 0.45, len(cast)) if len(cast) > 1 else [0.0]
     seat = dict(zip(cast, seats))
 
@@ -81,8 +83,7 @@ def mix(lesson, seed, voice, bed):
             end = at + min(len(sound) / SR, 1.2)
             previous = None
             continue
-        who = cast[item["who"]]
-        audio, words = voice.say(item["text"], who["voice"], base * who.get("pace", 1.0) * item.get("pace", 1.0))
+        audio, words = say(item)
         audio = audio * VOICE_RMS / (np.sqrt(np.mean(audio[np.abs(audio) > 0.01] ** 2)) + 1e-9)
         gap = item.get("gap")
         if gap is None:
@@ -119,6 +120,77 @@ def mix(lesson, seed, voice, bed):
     return scene, clean, {"duration": round(total, 3), "lines": lines}
 
 
+def kokoro(lesson, voice):
+    def say(item):
+        who = lesson["cast"][item["who"]]
+        return voice.say(item["text"], who["voice"], SPEED[lesson["level"]] * who.get("pace", 1.0) * item.get("pace", 1.0))
+    return say
+
+
+def stretch(audio, tempo):
+    """Change speed, keep pitch."""
+    out = subprocess.run(
+        ["ffmpeg", "-loglevel", "error", "-f", "f32le", "-ar", str(SR), "-ac", "1", "-i", "-", "-af", f"atempo={tempo:.4f}", "-f", "f32le", "-"],
+        input=audio.astype("<f4").tobytes(), check=True, capture_output=True).stdout
+    return np.frombuffer(out, dtype="<f4").astype(np.float64)
+
+
+def nano(lesson, voice):
+    """Nano's takes, with Kokoro reading any line that Nano could not get right.
+
+    Nano has no speed setting. Kokoro at the level's speed is the yardstick: each person gets one tempo for the whole
+    scene, so their voice keeps its own rhythm from line to line.
+    """
+    fallback, length = kokoro(lesson, voice), {}
+    recorded = {}
+    for i, item in enumerate(lesson["lines"]):
+        path = takes.take(lesson, item) if "who" in item else None
+        note = json.loads(path.with_suffix(".json").read_text()) if path else {"ok": False}
+        if not note["ok"]:
+            continue
+        with wave.open(str(path.with_suffix(".wav"))) as f:
+            assert f.getframerate() == SR and f.getnchannels() == 1 and f.getsampwidth() == 2
+            audio = np.frombuffer(f.readframes(f.getnframes()), "<i2") / 32768
+        recorded[i] = (audio, note["words"])
+        if "say" not in item:  # laughs add time that is not speech
+            mine, theirs = length.get(item["who"], (0, 0))
+            length[item["who"]] = (mine + len(audio), theirs + len(fallback(item)[0]))
+    tempo = {who: min(1.2, max(0.78, mine / theirs)) for who, (mine, theirs) in length.items()}
+    index = {id(item): i for i, item in enumerate(lesson["lines"])}
+
+    def say(item):
+        found = recorded.get(index[id(item)])
+        if not found:
+            return fallback(item)
+        (audio, words), speed = found, tempo.get(item["who"], 1.0)
+        if abs(speed - 1) > 0.02:
+            audio = stretch(audio, speed)
+            words = [{"t": w["t"], "s": w["s"] / speed, "e": w["e"] / speed} for w in words]
+        end = len(audio) / SR
+        return audio, [{"t": w["t"], "s": min(w["s"], end), "e": min(w["e"], end)} for w in words]
+    return say
+
+
+def needs_references():
+    lessons = [json.loads(p.read_text()) for p in DATA.glob("lessons/*/listening.json")]
+    wanted = {(w["voice"], w.get("mood", "lively")) for x in lessons if x.get("engine") == "nano" for w in x["cast"].values()}
+    return sorted(w for w in wanted if not takes.reference(*w).exists())
+
+
+def write_references(voice):
+    """A short clip of each cast voice for Nano to imitate."""
+    for name, mood in needs_references():
+        clip = takes.reference(name, mood)
+        audio, _ = voice.say(takes.mood_text(name, mood), name)
+        assert len(audio) > 5.5 * SR, f"{name} {mood}: Nano needs more than five seconds"
+        clip.parent.mkdir(parents=True, exist_ok=True)
+        tmp = clip.with_suffix(".tmp")
+        with wave.open(str(tmp), "wb") as f:
+            f.setnchannels(1), f.setsampwidth(2), f.setframerate(SR)
+            f.writeframes((audio / np.abs(audio).max() * 0.8 * 32767).astype("<i2").tobytes())
+        tmp.replace(clip)
+
+
 def write_mp3(path, audio):
     size = np.abs(audio)
     audio = np.where(size > 0.6, np.sign(audio) * (0.6 + 0.3 * np.tanh((size - 0.6) / 0.3)), audio)  # soft limiter, tops out at 0.9
@@ -134,6 +206,8 @@ def source_hash(raw):
     """Covers only what is heard, so fixing a quiz question does not re-render the scene."""
     lesson = json.loads(raw)
     heard = [VERSION, SPEED[lesson["level"]], lesson["scene"]["place"], lesson["cast"], lesson["lines"]]
+    if lesson.get("engine") == "nano":
+        heard.append(["nano", takes.VERSION])
     return hashlib.sha256(json.dumps(heard, ensure_ascii=False).encode()).hexdigest()[:16]
 
 
@@ -148,6 +222,9 @@ def pending(only=()):
             continue
         if not only and failed.exists() and failed.read_text().startswith(digest):
             continue  # wait for the script to change before trying again
+        lesson = json.loads(path.read_text())
+        if lesson.get("engine") == "nano" and takes.missing(lesson):
+            continue  # nano/ is still recording; the previous version keeps playing meanwhile
         yield path, digest
 
 
@@ -160,7 +237,9 @@ def run(engine, only=()):
             engine.setdefault("voice", None) or engine.update(voice=Voice())
             if "crowd" not in engine:
                 engine["crowd"] = crowd(engine["voice"])
-            scene, clean, timeline = mix(json.loads(path.read_text()), int(digest[:8], 16), engine["voice"], engine["crowd"])
+            lesson = json.loads(path.read_text())
+            say = (nano if lesson.get("engine") == "nano" else kokoro)(lesson, engine["voice"])
+            scene, clean, timeline = mix(lesson, int(digest[:8], 16), say, engine["crowd"])
             write_mp3(out / "scene.mp3", scene)
             write_mp3(out / "clean.mp3", clean)
             tmp = out / "timeline.tmp"
@@ -180,6 +259,9 @@ if __name__ == "__main__":
     if args == ["--watch"]:
         print("watching for lessons to render", flush=True)
         while True:
+            if needs_references():
+                engine.setdefault("voice", None) or engine.update(voice=Voice())
+                write_references(engine["voice"])
             run(engine)
             time.sleep(5)
     run(engine, args)

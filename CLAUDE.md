@@ -44,6 +44,10 @@ Infra: `docker-compose.yml` (mongo + api). `pnpm db` starts Mongo only.
   `pnpm --filter english lessons <file>`. The `audio` container renders the scene by itself.
 - `audio/scenes.py` synthesizes places and effects in code; no sample files. A change to the mixer needs a `VERSION`
   bump in `audio/render.py` to re-render existing scenes.
+- Two voice engines, one container each because their dependencies clash: `audio/` (Kokoro, mixes every scene) and `nano/`
+  (Chatterbox Nano, only for lessons marked `engine=nano`). They meet in `audio/takes.py`: Nano leaves one checked take per
+  line in `.cache/nano`, the mixer uses it or falls back to Kokoro. `nano/listen.py` checks each take against its script and
+  times the words. `chatterbox-tts` is an unmaintained archive, so its version and the model revision stay pinned.
 - Themes: `booth` (light/dark) for pages, `stage` for the karaoke screen. The layout-kit rules below are for `apps/web`.
 - Dropdowns use `components/select` (own chevron, equal insets); eslint rejects a raw `<select>`.
 - Behind a TLS-inspecting network, put its root certificate in `apps/english/certs/gateway-ca.crt` (gitignored).

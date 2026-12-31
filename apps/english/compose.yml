@@ -20,3 +20,12 @@ services:
     volumes:
       - ${ENGLISH_DATA_DIR:-${HOME}/personal/english-data}:/data
     restart: unless-stopped
+
+  # Reads the lines of lessons marked engine=nano; audio mixes them. Idle, it holds no models.
+  nano:
+    build:
+      context: .
+      dockerfile: nano/Dockerfile
+    volumes:
+      - ${ENGLISH_DATA_DIR:-${HOME}/personal/english-data}:/data
+    restart: unless-stopped

@@ -21,6 +21,10 @@ const keysOf = (name) => {
 const PLACES = keysOf('PLACES');
 const SFX = keysOf('SFX');
 const VIA = new Set(['phone', 'pa', 'radio', 'far']);
+const ENGINES = new Set([undefined, 'kokoro', 'nano']);
+const MOODS = new Set([undefined, 'lively', 'calm']);
+// Sounds Nano can make. Kept out of the text that people read.
+const SOUNDS = /\s*\[(laugh|chuckle|sigh|gasp|groan|sniff|cough|clear throat|shush)\]/g;
 const VOICES = new Set(dockerfile.match(/\b[ab][fm]_[a-z]+\b/g));
 
 const parts = (s) => s.split('||').map((x) => x.trim());
@@ -48,8 +52,9 @@ function parse(text) {
       part = reading;
       lessons.push({ slug, reading, get listening() { return this._l; }, set listening(v) { this._l = v; } });
     } else if (line.startsWith('@listen')) {
-      const [title, place, where, summary] = parts(line.slice(7));
-      listening = { level: reading.level, topic: reading.topic, title, scene: { place, where, summary }, cast: {}, lines: [], phrases: [], quiz: [] };
+      const [title, place, where, summary, opts] = parts(line.slice(7));
+      const { engine } = options(opts);
+      listening = { ...(engine && { engine }), level: reading.level, topic: reading.topic, title, scene: { place, where, summary }, cast: {}, lines: [], phrases: [], quiz: [] };
       part = lessons.at(-1).listening = listening;
     } else if (line.startsWith('#g ')) {
       const [point, quote, explain] = parts(line.slice(3));
@@ -65,8 +70,8 @@ function parse(text) {
       listening.phrases.push({ phrase, meaning });
     } else if (line.startsWith('#c ')) {
       const [id, name, role, voice, opts] = parts(line.slice(3));
-      const { pace, via } = options(opts);
-      listening.cast[id] = { name, role, voice, ...(pace && { pace: Number(pace) }), ...(via && { via }) };
+      const { pace, via, mood } = options(opts);
+      listening.cast[id] = { name, role, voice, ...(mood && { mood }), ...(pace && { pace: Number(pace) }), ...(via && { via }) };
     } else if (line.startsWith('#q ')) {
       part.quiz.push(parseQuiz(line.slice(3)));
     } else if (part === reading) {
@@ -77,7 +82,8 @@ function parse(text) {
       const m = line.match(/^(\w+)(?:\[([^\]]*)\])?: (.+)$/);
       if (!m) throw new Error(`cannot read line: ${line}`);
       const { gap, pace, via } = options(m[2]);
-      listening.lines.push({ who: m[1], text: m[3], ...(gap && { gap: Number(gap) }), ...(pace && { pace: Number(pace) }), ...(via && { via }) });
+      const text = m[3].replace(SOUNDS, '').trim();
+      listening.lines.push({ who: m[1], text, ...(text !== m[3] && { say: m[3] }), ...(gap && { gap: Number(gap) }), ...(pace && { pace: Number(pace) }), ...(via && { via }) });
     }
   }
   return lessons.map(({ slug, reading: r, listening: l }) => ({ slug, reading: r, listening: l }));
@@ -101,14 +107,16 @@ function check({ slug, reading: r, listening: l }) {
   if (l) {
     need(PLACES.has(l.scene.place), `unknown place ${l.scene.place}`);
     need(l.scene.where && l.scene.summary, 'scene needs where and summary');
+    need(ENGINES.has(l.engine), `unknown engine ${l.engine}`);
     need(l.lines.filter((x) => x.who).length >= 12, 'script needs 12+ lines');
     need(l.phrases.length >= 4, 'needs 4+ phrases');
     const said = l.lines.map((x) => x.text ?? '').join(' ').toLowerCase();
     for (const p of l.phrases) need(p.meaning && said.includes(p.phrase.toLowerCase()), `phrase not in script: ${p.phrase}`);
     const voices = Object.values(l.cast).map((c) => c.voice);
     need(voices.length >= 2 && new Set(voices).size === voices.length, 'needs 2+ people, each with a different voice');
-    for (const c of Object.values(l.cast)) need(VOICES.has(c.voice) && (!c.via || VIA.has(c.via)) && c.role, `cast ${c.name}: voice ${c.voice} via ${c.via}`);
+    for (const c of Object.values(l.cast)) need(VOICES.has(c.voice) && (!c.via || VIA.has(c.via)) && MOODS.has(c.mood) && c.role, `cast ${c.name}: voice ${c.voice} via ${c.via}`);
     for (const x of l.lines) need(x.sfx ? SFX.has(x.sfx) : l.cast[x.who] && (!x.via || VIA.has(x.via)), `bad line ${JSON.stringify(x)}`);
+    for (const x of l.lines) need(!x.text?.includes('['), `unknown sound in: ${x.text}`);
     for (const id of Object.keys(l.cast)) need(l.lines.some((x) => x.who === id), `${id} never speaks`);
   }
   for (const q of [...r.quiz, ...(l?.quiz ?? [])]) need(q.options.length >= 3 && q.answer >= 0 && q.explain, `quiz: ${q.question}`);

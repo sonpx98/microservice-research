@@ -33,8 +33,10 @@ Needs `python3` and `lame` (`brew install lame`).
 pnpm english            # builds and starts it in Docker -> http://localhost:5007
 ```
 
-Two containers: the site, and an audio service that turns lesson scripts into multi-voice scenes with
-[Kokoro](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX-timestamped) (Apache-2.0, offline once built). Lessons,
+Three containers: the site, an audio service that turns lesson scripts into multi-voice scenes with
+[Kokoro](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX-timestamped) (Apache-2.0), and a second voice,
+[Chatterbox Nano](https://huggingface.co/ResembleAI/chatterbox-nano) (MIT), for scenes that need feeling and laughter. The first
+Nano lesson downloads 2.2 GB of models into the data folder; after that everything is offline. Lessons,
 audio, scores and voice recordings are plain files in `~/personal/english-data`; set `ENGLISH_DATA_DIR` to move them.
 Writing new lessons: [apps/english/docs/lesson-format.md](apps/english/docs/lesson-format.md).
 
