@@ -2,7 +2,7 @@
 
     python worker.py           watch the data folder; each burst of work runs in a child process, so an idle
                                container does not sit on several GB of models
-    python worker.py --once    record what is missing, then exit
+    python worker.py --once    record one batch of what is missing, then exit
 """
 import json
 import subprocess
@@ -22,6 +22,7 @@ FILES = {name: name for name in (
     "added_tokens.json", "special_tokens_map.json", "tokenizer_config.json",
 )} | {"t3_turbo_v1.safetensors": "t3_nano_v1.safetensors"}
 TRIES = 4
+BATCH = 80  # lines per child process: memory creeps up, and after about 500 lines Docker's 8 GB ran out
 
 
 def lessons():
@@ -92,7 +93,7 @@ def record():
     nano, listener = load_nano(), Listener()
     ready = None
     # Preparing a voice is the slow part, so read one voice's lines together.
-    for slug, clip, path, item in sorted(jobs(), key=lambda j: (j[0], str(j[1]))):
+    for slug, clip, path, item in sorted(jobs(), key=lambda j: (j[0], str(j[1])))[:BATCH]:
         if ready != clip:
             nano.prepare_conditionals(str(clip))
             ready = clip
